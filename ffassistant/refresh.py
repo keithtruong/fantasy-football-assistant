@@ -13,6 +13,7 @@ does, and every failure is reported in the returned summary and the log.
 """
 
 import datetime
+import time
 
 from ffassistant.config import REPO_ROOT
 from ffassistant.ingest import sync_league_from_platform
@@ -151,13 +152,21 @@ def run_rosters_only_refresh(conn, season=None, week=None, log=True):
     return summary
 
 
-def run_full_refresh(conn, season=None, week=None, log=True):
+def run_full_refresh(conn, season=None, week=None, log=True, ros_retry_delay_s=None):
     """Runs every piece of the in-season refresh and returns a summary dict.
 
     season/week default to the current year and ffassistant.season.smart_current_week()
     respectively, same as the CLI script — pass them explicitly to override
     (e.g. the API endpoint forwards whatever the client's in-season week
     input currently holds).
+
+    ros_retry_delay_s: if set and the ROS fetch fails, wait that long and try
+    it once more before counting it as a failure. Only the scheduled script
+    passes this. The Tuesday-evening run kept landing while the rankings
+    provider was mid-update: ROS came back with "data marker not found" (or a
+    403), then worked fine ~45 minutes later. The in-app button leaves it
+    unset so it never blocks on a long sleep. If the retry also fails, it's
+    still an error, so a genuinely expired cookie still alerts.
     """
     season = season if season is not None else datetime.date.today().year
     if week is None:
@@ -184,7 +193,17 @@ def run_full_refresh(conn, season=None, week=None, log=True):
             summary["had_failure"] = True
 
     ros_counts, ros_errors = refresh_ros(conn, season)
-    summary["ros"] = {"counts": ros_counts, "errors": ros_errors}
+    first_attempt_errors = []
+    if ros_errors and ros_retry_delay_s:
+        first_attempt_errors = ros_errors
+        time.sleep(ros_retry_delay_s)
+        ros_counts, ros_errors = refresh_ros(conn, season)
+    summary["ros"] = {
+        "counts": ros_counts,
+        "errors": ros_errors,
+        "first_attempt_errors": first_attempt_errors,
+        "retry_delay_s": ros_retry_delay_s if first_attempt_errors else None,
+    }
     if ros_errors:
         summary["had_failure"] = True
 
@@ -222,10 +241,20 @@ def _write_log(summary):
         if weekly["counts"]:
             counts_summary = ", ".join(f"{fmt}={count}" for fmt, count in weekly["counts"].items())
             lines.append(f"Weekly rankings (week {summary['week']}): {counts_summary}")
+            if not weekly["errors"] and not any(weekly["counts"].values()):
+                lines.append(
+                    f"  Weekly rankings for week {summary['week']} aren't posted yet (normal before the "
+                    "provider's midweek update) — not an error"
+                )
         for error in weekly["errors"]:
             lines.append(f"  Weekly FAILED — {error}")
 
     ros = summary["ros"]
+    if ros.get("first_attempt_errors"):
+        minutes = round((ros.get("retry_delay_s") or 0) / 60)
+        for error in ros["first_attempt_errors"]:
+            lines.append(f"  ROS first attempt failed — {error}")
+        lines.append(f"  ROS retried after {minutes} min: {'OK' if not ros['errors'] else 'still failing'}")
     if ros["counts"]:
         counts_summary = ", ".join(f"{fmt}={count}" for fmt, count in ros["counts"].items())
         lines.append(f"ROS rankings: {counts_summary}")

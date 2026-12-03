@@ -16,6 +16,10 @@ unreachable and week1_start_date unset) and --week isn't passed, the
 roster/status sync still runs (just without player_status), and rankings
 syncs are skipped with a warning, since weekly rankings specifically require
 a week.
+
+If the rest-of-season rankings fetch fails, it's retried once after
+ROS_RETRY_DELAY_S before the run counts as failed: the Tuesday 7:30 PM run
+kept catching the rankings provider mid-update (see ffassistant.refresh.run_full_refresh).
 """
 
 import argparse
@@ -25,6 +29,8 @@ from ffassistant import run_log
 from ffassistant.db import get_connection
 from ffassistant.refresh import run_full_refresh
 
+ROS_RETRY_DELAY_S = 45 * 60
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -33,7 +39,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     conn = get_connection()
-    summary = run_full_refresh(conn, season=args.season, week=args.week)
+    summary = run_full_refresh(conn, season=args.season, week=args.week, ros_retry_delay_s=ROS_RETRY_DELAY_S)
 
     return 1 if summary["had_failure"] else 0
 

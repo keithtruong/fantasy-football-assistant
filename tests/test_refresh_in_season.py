@@ -15,7 +15,9 @@ class TestRefreshInSeasonCli(unittest.TestCase):
         exit_code = refresh_in_season.main(["--season", "2026", "--week", "3"])
 
         self.assertEqual(exit_code, 0)
-        mock_run.assert_called_once_with(mock_conn, season=2026, week=3)
+        mock_run.assert_called_once_with(
+            mock_conn, season=2026, week=3, ros_retry_delay_s=refresh_in_season.ROS_RETRY_DELAY_S
+        )
 
     @patch.object(refresh_in_season, "get_connection")
     @patch.object(refresh_in_season, "run_full_refresh")

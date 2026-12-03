@@ -599,3 +599,11 @@ git push -u origin main
 **Fix:** Both buttons now send `all_formats: true`. The server syncs every format, the same set the scheduled full refresh uses (`WEEKLY_SCORING_FORMATS`/`ROS_SCORING_FORMATS` in `ffassistant/refresh.py`). One format failing doesn't stop the others. The response names any formats that failed, and the status line turns into a warning so a partial failure doesn't look like a clean refresh. The request returns 502 only if every format fails. The viewed league still decides which format's player count shows in the status line.
 
 **Alternative considered:** Keeping the button per-league and adding a warning that other formats are stale. Rejected because one extra provider fetch per format costs very little next to a missed pickup, and the per-league scope was never something Keith wanted.
+
+## 2026-12-02 — Scheduled refresh retries ROS rankings once before failing
+
+**Context:** The watchdog flagged the in-season refresh as failed on two Tuesdays in a row (11/24 and 12/1), both on the 7:30pm CT run. The refresh log showed the same pattern both times: weekly rankings for the new week came back empty (not published yet, which was logged as zero rows, not an error), and the rest-of-season fetch failed: a 403 on 11/24 and "data marker not found… session cookie may be invalid" on 12/1. That ROS failure alone caused exit code 1. A manual run 44 minutes later on 12/1 got ROS fine, and Wednesday's 9pm run got everything, so this was timing (the run landed while the rankings provider was mid-update), not an expired cookie.
+
+**Fix:** `run_full_refresh` takes an optional `ros_retry_delay_s`. If ROS fails, it waits that long and tries once more; the scheduled script passes 45 minutes. A retry that still fails is still an error, so a genuinely expired cookie still alerts. The in-app button leaves it unset so it never blocks on a sleep. A week whose weekly rankings come back completely empty now gets a plain "aren't posted yet — not an error" line in the refresh log instead of bare zeros.
+
+**Alternative considered:** Moving the Tuesday 7:30pm trigger later. Not done from a Claude session because the task runs S4U and needs an elevated PowerShell window. It can still be combined with the retry. If the session-cookie message ever appears outside the Tuesday-evening window, or survives the retry, refresh the cookie.

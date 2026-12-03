@@ -100,6 +100,65 @@ class TestRefresh(unittest.TestCase):
         self.assertEqual(len(summary["ros"]["errors"]), len(refresh.ROS_SCORING_FORMATS))
         self.assertIn("half_ppr: cookie expired", summary["ros"]["errors"])
 
+    @patch.object(refresh.time, "sleep")
+    @patch("ffassistant.ingest.sleeper.sync_league")
+    @patch.object(
+        refresh, "sync_player_news_from_file",
+        return_value={"total_items": 0, "matched_headlines": 0, "skipped_no_link": 0},
+    )
+    @patch.object(refresh, "sync_weekly_rankings")
+    @patch.object(refresh, "sync_ros_rankings")
+    def test_ros_failure_recovers_on_retry(self, mock_ros, _mock_weekly, _mock_news, _mock_sleeper, mock_sleep):
+        n = len(refresh.ROS_SCORING_FORMATS)
+        mock_ros.side_effect = [RuntimeError("data marker not found")] * n + [None] * n
+        summary = refresh.run_full_refresh(self.conn, season=2026, week=1, ros_retry_delay_s=60)
+        self.assertFalse(summary["had_failure"])
+        mock_sleep.assert_called_once_with(60)
+        self.assertEqual(summary["ros"]["errors"], [])
+        self.assertEqual(len(summary["ros"]["first_attempt_errors"]), n)
+        log_text = refresh.LOG_PATH.read_text()
+        self.assertIn("ROS first attempt failed", log_text)
+        self.assertIn("ROS retried after 1 min: OK", log_text)
+
+    @patch.object(refresh.time, "sleep")
+    @patch("ffassistant.ingest.sleeper.sync_league")
+    @patch.object(
+        refresh, "sync_player_news_from_file",
+        return_value={"total_items": 0, "matched_headlines": 0, "skipped_no_link": 0},
+    )
+    @patch.object(refresh, "sync_weekly_rankings")
+    @patch.object(refresh, "sync_ros_rankings", side_effect=RuntimeError("cookie expired"))
+    def test_ros_still_failing_after_retry_is_a_failure(self, _mock_ros, _mock_weekly, _mock_news, _mock_sleeper, mock_sleep):
+        summary = refresh.run_full_refresh(self.conn, season=2026, week=1, ros_retry_delay_s=60)
+        self.assertTrue(summary["had_failure"])
+        mock_sleep.assert_called_once_with(60)
+        self.assertIn("ROS retried after 1 min: still failing", refresh.LOG_PATH.read_text())
+
+    @patch.object(refresh.time, "sleep")
+    @patch("ffassistant.ingest.sleeper.sync_league")
+    @patch.object(
+        refresh, "sync_player_news_from_file",
+        return_value={"total_items": 0, "matched_headlines": 0, "skipped_no_link": 0},
+    )
+    @patch.object(refresh, "sync_weekly_rankings")
+    @patch.object(refresh, "sync_ros_rankings", side_effect=RuntimeError("cookie expired"))
+    def test_no_retry_without_delay(self, mock_ros, _mock_weekly, _mock_news, _mock_sleeper, mock_sleep):
+        refresh.run_full_refresh(self.conn, season=2026, week=1)
+        mock_sleep.assert_not_called()
+        self.assertEqual(mock_ros.call_count, len(refresh.ROS_SCORING_FORMATS))
+
+    @patch("ffassistant.ingest.sleeper.sync_league")
+    @patch.object(
+        refresh, "sync_player_news_from_file",
+        return_value={"total_items": 0, "matched_headlines": 0, "skipped_no_link": 0},
+    )
+    @patch.object(refresh, "sync_weekly_rankings")
+    @patch.object(refresh, "sync_ros_rankings")
+    def test_empty_weekly_rankings_logged_as_not_posted_yet(self, _mock_ros, _mock_weekly, _mock_news, _mock_sleeper):
+        summary = refresh.run_full_refresh(self.conn, season=2026, week=1)
+        self.assertFalse(summary["had_failure"])
+        self.assertIn("aren't posted yet", refresh.LOG_PATH.read_text())
+
     @patch("ffassistant.ingest.sleeper.sync_league")
     @patch.object(
         refresh, "sync_player_news_from_file",
