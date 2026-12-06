@@ -21,7 +21,12 @@ NEWS_WATCH_MAX_AGE = timedelta(minutes=45)  # polls at least every ~25 min from 
 NEWS_WATCH_CHECK_FROM = time(8, 0)          # give the 7am restart an hour of grace
 REFRESH_MAX_AGE = timedelta(days=7)   # weekly Tue/Wed schedule leaves a ~6-day gap
 RECAP_PREP_DUE = time(9, 0)                 # Tuesday task runs 8:15
-DIGESTS_MAX_LAG = timedelta(hours=30)       # digest task should follow a new request within a day
+# Player Digest Sync scheduled tasks (Central): (weekday Mon=0, hour, minute).
+# Mirror of the cloud task schedules; keep in sync if those change. There is
+# deliberately no Fri/Sat run, so a request written Thursday night waits until
+# Sunday morning, and that's expected, not a failure.
+DIGEST_RUN_SLOTS = ((6, 11, 35), (0, 19, 0), (1, 20, 30), (2, 20, 30), (3, 19, 0))
+DIGEST_RUN_GRACE = timedelta(hours=2)        # a slot's digests should land within this
 NEWS_EXTRACT_MAX_AGE = timedelta(days=3)
 
 
@@ -42,6 +47,19 @@ def _ago(now: datetime, then: datetime) -> str:
     if mins < 48 * 60:
         return f"{mins // 60} h ago"
     return f"{mins // 1440} days ago"
+
+
+def _next_digest_slot(after: datetime) -> datetime:
+    """First scheduled digest run at or after `after` (Central)."""
+    after = after.astimezone(CENTRAL)
+    candidates = []
+    for weekday, hh, mm in DIGEST_RUN_SLOTS:
+        day = after.date() + timedelta(days=(weekday - after.weekday()) % 7)
+        slot = datetime.combine(day, time(hh, mm), tzinfo=CENTRAL)
+        if slot < after:
+            slot = datetime.combine(day + timedelta(days=7), time(hh, mm), tzinfo=CENTRAL)
+        candidates.append(slot)
+    return min(candidates)
 
 
 def find_problems(
@@ -91,10 +109,16 @@ def find_problems(
             problems.append(Problem("in_season_refresh_stale", f"In-season refresh hasn't succeeded since {when}."))
 
     # Player-news digests (cloud tasks reading a request the desktop writes)
-    if digest_request_mtime and (digests_mtime is None or digest_request_mtime - digests_mtime > DIGESTS_MAX_LAG):
-        problems.append(Problem("digests_stale",
-                                "Player news digests are more than a day behind the latest roster news request. "
-                                "The digest scheduled tasks may not be running."))
+    # Stale only once a scheduled digest run has come and gone (plus grace)
+    # without picking up the newer request. Comparing the two files' ages alone
+    # raised false alarms every weekend, when no digest run is scheduled.
+    if digest_request_mtime and (digests_mtime is None or digests_mtime < digest_request_mtime):
+        slot = _next_digest_slot(digest_request_mtime)
+        if now >= slot + DIGEST_RUN_GRACE:
+            problems.append(Problem("digests_stale",
+                                    f"Player news digests missed the {slot.strftime('%a %H:%M')} scheduled run: "
+                                    "the latest roster news request still hasn't been digested. "
+                                    "The digest scheduled tasks may not be running."))
     elif (digest_request_mtime and digests_mtime and digests_mtime >= digest_request_mtime
           and request_player_count > 0 and digest_count == 0):
         problems.append(Problem("digests_empty",

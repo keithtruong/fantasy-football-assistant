@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -252,6 +253,25 @@ class TestDigestsFromCoworkExport(unittest.TestCase):
             payload["players"],
             [{"player_id": 1, "full_name": "George Kittle", "items": [KITTLE_ITEM.model_dump()]}],
         )
+
+    def test_unchanged_request_is_not_rewritten(self):
+        news_ingest._write_digest_request(self.player_items, self.request_path)
+        first = self.request_path.read_text(encoding="utf-8")
+        os.utime(self.request_path, (1_000_000, 1_000_000))
+
+        news_ingest._write_digest_request(self.player_items, self.request_path)
+
+        self.assertEqual(self.request_path.stat().st_mtime, 1_000_000)
+        self.assertEqual(self.request_path.read_text(encoding="utf-8"), first)
+
+    def test_changed_request_is_rewritten(self):
+        news_ingest._write_digest_request(self.player_items, self.request_path)
+        os.utime(self.request_path, (1_000_000, 1_000_000))
+
+        news_ingest._write_digest_request({2: {"full_name": "Other Player", "items": [KITTLE_ITEM]}}, self.request_path)
+
+        self.assertNotEqual(self.request_path.stat().st_mtime, 1_000_000)
+        self.assertEqual(json.loads(self.request_path.read_text(encoding="utf-8"))["players"][0]["player_id"], 2)
 
     def test_no_request_written_when_nothing_to_digest(self):
         news_ingest._write_digest_request({}, self.request_path)

@@ -170,6 +170,15 @@ def _write_digest_request(player_items: dict[int, dict], path) -> None:
             for player_id, info in player_items.items()
         ],
     }
+    # Leave the file (and its mtime) alone when nothing in it changed, so a
+    # refresh with no new news or roster changes doesn't look like a fresh
+    # request still waiting on the digest task (see ffassistant.ops_check).
+    if path.exists():
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("players") == json.loads(json.dumps(payload["players"])):
+                return
+        except (OSError, ValueError):
+            pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 

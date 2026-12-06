@@ -67,9 +67,36 @@ class TestRefreshAndDigests(unittest.TestCase):
                       keys(find_problems({**self.base, "in_season_refresh": ok(self.now - timedelta(days=8))}, self.now)))
 
     def test_digests_lagging_the_request(self):
-        found = find_problems(self.base, self.now, digest_request_mtime=self.now - timedelta(hours=1),
-                              digests_mtime=self.now - timedelta(days=3))
+        # Request Mon 2026-10-12 10:00; the Mon 19:00 digest run never landed.
+        request = at(12, 10)
+        found = find_problems(self.base, at(12, 21, 30), digest_request_mtime=request,
+                              digests_mtime=request - timedelta(days=1))
         self.assertIn("digests_stale", keys(found))
+        self.assertIn("Mon 19:00", next(p.message for p in found if p.key == "digests_stale"))
+
+    def test_digests_within_grace_of_the_slot_is_clear(self):
+        request = at(12, 10)
+        found = find_problems(self.base, at(12, 20, 30), digest_request_mtime=request,
+                              digests_mtime=request - timedelta(days=1))
+        self.assertNotIn("digests_stale", keys(found))
+
+    def test_weekend_gap_is_not_stale(self):
+        # Thu-night digests, a Saturday 2:49am refresh: next run is Sun 11:35.
+        digests = datetime(2026, 12, 3, 19, 9, tzinfo=CENTRAL)
+        request = datetime(2026, 12, 5, 2, 49, tzinfo=CENTRAL)
+        saturday_afternoon = datetime(2026, 12, 5, 14, 46, tzinfo=CENTRAL)
+        found = find_problems({"news_watch": ok(saturday_afternoon)}, saturday_afternoon,
+                              digest_request_mtime=request, digests_mtime=digests)
+        self.assertNotIn("digests_stale", keys(found))
+        sunday_after_slot = datetime(2026, 12, 6, 14, 0, tzinfo=CENTRAL)
+        found = find_problems({"news_watch": ok(sunday_after_slot)}, sunday_after_slot,
+                              digest_request_mtime=request, digests_mtime=digests)
+        self.assertIn("digests_stale", keys(found))
+
+    def test_digests_newer_than_request_is_clear(self):
+        found = find_problems(self.base, self.now, digest_request_mtime=self.now - timedelta(days=4),
+                              digests_mtime=self.now - timedelta(days=3), request_player_count=5, digest_count=5)
+        self.assertNotIn("digests_stale", keys(found))
 
     def test_digests_ran_but_empty(self):
         found = find_problems(self.base, self.now, digest_request_mtime=self.now - timedelta(hours=5),
