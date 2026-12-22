@@ -55,3 +55,21 @@ data/recaps/
 # Claude Code local settings (machine-specific tool permissions) — .claude/launch.json
 # is the shareable piece and stays tracked.
 .claude/settings.local.json
+
+# TAMS weekly recap code, kept local and out of the public repo by choice.
+# The files stay on disk and keep working; they just aren't committed.
+CLAUDE.local.md
+ffassistant/recap.py
+ffassistant/recap_data.py
+ffassistant/recap_html.py
+scripts/prepare_weekly_recap.py
+scripts/recap_injury_scan.py
+scripts/render_weekly_recap.py
+scripts/weekly_recap_prep.py
+scripts/sync_week_results.bat
+scripts/fix_owner_nickname.py
+tests/test_recap.py
+tests/test_recap_data.py
+tests/test_recap_html.py
+tests/test_recap_injury_scan.py
+tests/test_weekly_recap_prep.py
