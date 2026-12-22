@@ -84,6 +84,26 @@ export const api = {
     }),
   reopenDraft: (leagueId, season) =>
     request(`/api/leagues/${leagueId}/post_draft/complete?season=${season}`, { method: "DELETE" }),
+  getDraftFinish: (leagueId, season) =>
+    request(`/api/leagues/${leagueId}/draft_finish?season=${season}`),
+  syncDraftFinish: (leagueId, season) =>
+    request(`/api/leagues/${leagueId}/draft_finish/sync`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ season }),
+    }),
+  updatePickOutcome: (leagueId, pickId, outcome) =>
+    request(`/api/leagues/${leagueId}/draft_picks/${pickId}/outcome`, {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ outcome }),
+    }),
+  updatePickFinishNotes: (leagueId, pickId, finishNotes) =>
+    request(`/api/leagues/${leagueId}/draft_picks/${pickId}/finish_notes`, {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ finish_notes: finishNotes }),
+    }),
   searchPlayers: (query, leagueId, season) =>
     request(`/api/players/search?q=${encodeURIComponent(query)}&league_id=${leagueId}&season=${season}`),
   setManualTag: (playerId, tag) =>

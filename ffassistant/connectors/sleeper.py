@@ -163,7 +163,7 @@ def get_roster_players(
         info = players_lookup.get(pid)
         if not info:
             continue
-        full_name = info.get("full_name") or f"{info.get('first_name', '')} {info.get('last_name', '')}".strip()
+        full_name = player_display_name(info)
         if pid in reserve:
             roster_status = "ir"
         elif pid in starters:
@@ -276,3 +276,27 @@ def get_live_matchup(
         }
 
     return {"me": side(mine), "opponent": side(other) if other else None}
+
+
+def get_weekly_stats(season: int, week: int) -> dict[str, dict]:
+    """{sleeper_player_id: raw stats} for every NFL player with stats that
+    regular-season week (~2,200 rows). Undocumented, like the projections
+    endpoint above, but the stat keys match a Sleeper league's own
+    scoring_settings keys, so score_stats() gives that league's exact points.
+    Each row also carries `gp` (1 when he played), which is this project's
+    games-played source for platforms that have none (Yahoo)."""
+    resp = requests.get(f"{BASE_URL}/stats/nfl/regular/{season}/{week}", timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def score_stats(stats: dict, scoring: dict) -> float:
+    """Fantasy points for one week's raw stats under a league's
+    scoring_settings ({stat_key: points per unit})."""
+    return sum(value * scoring[key] for key, value in stats.items() if key in scoring)
+
+
+def player_display_name(info: dict) -> str:
+    """The name this project already stores for a Sleeper player, defenses
+    included ("Detroit Lions"), same as get_roster_players."""
+    return info.get("full_name") or f"{info.get('first_name', '')} {info.get('last_name', '')}".strip()

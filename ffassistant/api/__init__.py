@@ -59,6 +59,7 @@ def create_app() -> Flask:
     def index():
         return app.send_static_file("index.html")
 
+    from ffassistant.api.draft_finish import draft_finish_bp
     from ffassistant.api.draft_picks import draft_picks_bp
     from ffassistant.api.exposure import exposure_bp
     from ffassistant.api.in_season import in_season_bp, starters_all_bp
@@ -78,6 +79,7 @@ def create_app() -> Flask:
     app.register_blueprint(rankings_admin_bp)
     app.register_blueprint(draft_picks_bp)
     app.register_blueprint(post_draft_bp)
+    app.register_blueprint(draft_finish_bp)
     app.register_blueprint(players_bp)
     app.register_blueprint(in_season_bp)
     app.register_blueprint(starters_all_bp)

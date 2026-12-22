@@ -336,3 +336,64 @@ def get_nfl_scoreboard(season: int, week: int) -> dict:
     )
     resp.raise_for_status()
     return resp.json()
+
+
+# ESPN's lineup-slot ids, used to filter the player pool by position.
+_POSITION_SLOT_IDS = {"QB": 0, "RB": 2, "WR": 4, "TE": 6, "DST": 16, "K": 17}
+
+
+def get_season_points(
+    league_id: int,
+    year: int,
+    pool_sizes: dict[str, int],
+    through_week: int = 17,
+    espn_s2: str | None = None,
+    swid: str | None = None,
+) -> list[dict]:
+    """Season fantasy points in this league's own scoring for the top players
+    at each position, one call per position: [{full_name, position, nfl_team,
+    points, games_played}], `pool_sizes` being {position: how many}.
+
+    The pool is ESPN's own list sorted by season points, so it is everyone at
+    the position, rostered or not. Points sum weeks 1..through_week only.
+    A week counts as a game played when ESPN has actual stats for it: a bye
+    has no entry, and a week the player was inactive has an empty breakdown.
+    """
+    import json
+
+    from espn_api.football.player import Player  # lazy import, as in _connect
+
+    league = _connect(league_id, year, espn_s2, swid)
+    results = []
+    for position, size in pool_sizes.items():
+        filters = {
+            "players": {
+                "filterSlotIds": {"value": [_POSITION_SLOT_IDS[position]]},
+                "limit": size,
+                "sortAppliedStatTotal": {"sortAsc": False, "sortPriority": 1, "value": f"00{year}"},
+                "filterStatsForTopScoringPeriodIds": {
+                    "value": 18,
+                    "additionalValue": [f"00{year}", f"10{year}"],
+                },
+            }
+        }
+        data = league.espn_request.league_get(
+            params={"view": "kona_player_info"}, headers={"x-fantasy-filter": json.dumps(filters)}
+        )
+        for raw in data.get("players", []):
+            player = Player(raw, year)
+            weeks = {
+                week: stats
+                for week, stats in player.stats.items()
+                if 1 <= week <= through_week and "points" in stats
+            }
+            results.append(
+                {
+                    "full_name": player.name,
+                    "position": position,
+                    "nfl_team": player.proTeam,
+                    "points": round(sum(s["points"] for s in weeks.values()), 2),
+                    "games_played": sum(1 for s in weeks.values() if s.get("breakdown")),
+                }
+            )
+    return results

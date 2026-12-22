@@ -6,6 +6,7 @@ import { renderTiersTab } from "./tiers.js";
 import { renderRostersTab } from "./rosters.js";
 import { renderScheduleTab } from "./schedule.js";
 import { renderPostDraftTab } from "./postDraft.js";
+import { renderDraftFinishTab } from "./draftFinish.js";
 import { renderLeagueSettings } from "./leagueSettings.js";
 import { renderInSeasonView } from "./inSeason.js";
 import { renderExposureView } from "./exposure.js";
@@ -32,6 +33,7 @@ const tabRenderers = {
   rosters: renderRostersTab,
   schedule: renderScheduleTab,
   post_draft: renderPostDraftTab,
+  draft_finish: renderDraftFinishTab,
 };
 
 const tabContent = document.getElementById("tab-content");

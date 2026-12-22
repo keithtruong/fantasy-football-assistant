@@ -6,6 +6,20 @@ Newest entries at the top.
 
 ---
 
+## 2026-12-22 — Draft vs. Finish: exact league scoring from each platform
+
+**Context:** With the season nearly over, Keith wanted a follow-up to the Post-Draft tab: where each pick was drafted at his position against where he actually finished, plus his own boom/bust marks.
+
+**Decision — "drafted as" is the league's own position order, "finished" is rank among everyone.** RB3 means the third RB this league took. The finish is his rank by season points among every player at the position, drafted or not, so a waiver-wire breakout pushes drafted players down the way it should. Both total-points and per-game finishes are shown (Keith's call), with per-game ranks limited to players with at least half the most games played, so a two-game player can't finish RB1. Weeks 1-17 count; week 18 is left out.
+
+**Decision — each league's exact scoring, not a shared approximation.** Two of the nine drafts use custom scoring (yardage and long-TD bonuses). One shared source (Sleeper's standard PPR/half/standard points) would have been a single connector, but those two leagues would only be approximately right. Keith chose exact. Each platform got there differently: ESPN's player list sorted by season points carries per-week league-scored points; Yahoo's does too, but only through the league-scoped path and only as a season total, so week 18 is subtracted once played and games played come from Sleeper's weekly stats; Sleeper league points are computed from its raw weekly stats with the league's own scoring settings, verified against Sleeper's own per-player numbers for a full week (188 of 188 matched). Whole sync runs in about 7 seconds per league.
+
+**Decision — boom/bust are manual marks, and the only thing that colors a cell.** The change numbers stay neutral gray, and a boom or bust tints the cell background, not the text, since the position colors already use green and red.
+
+**Decision — season notes are their own field.** Each pick gets a notes box like Post-Draft's, but stored separately (`finish_notes`) rather than reusing the draft-day note. The two answer different questions (what Keith thought on draft day vs. how it actually went), and sharing one field would mean an end-of-season note overwrites the draft-day reasoning it's meant to be read against.
+
+---
+
 ## 2026-10-13 — Cloud watchdog for the desktop automation
 
 **Context:** Every automated job runs on the desktop and leaves a heartbeat, but nothing on the desktop can report that the desktop itself stopped (asleep, off, Task Scheduler not firing). That failure would look exactly like a quiet news day.

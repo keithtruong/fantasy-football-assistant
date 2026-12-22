@@ -40,6 +40,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     draft_picks_columns = {row["name"] for row in conn.execute("PRAGMA table_info(draft_picks)")}
     if "notes" not in draft_picks_columns:
         conn.execute("ALTER TABLE draft_picks ADD COLUMN notes TEXT")
+    if "outcome" not in draft_picks_columns:
+        conn.execute(
+            "ALTER TABLE draft_picks ADD COLUMN outcome TEXT "
+            "CHECK (outcome IS NULL OR outcome IN ('boom', 'bust'))"
+        )
+    if "finish_notes" not in draft_picks_columns:
+        conn.execute("ALTER TABLE draft_picks ADD COLUMN finish_notes TEXT")
 
     teams_columns = {row["name"] for row in conn.execute("PRAGMA table_info(teams)")}
     if "waiver_priority" not in teams_columns:

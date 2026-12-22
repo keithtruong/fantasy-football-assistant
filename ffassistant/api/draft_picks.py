@@ -85,6 +85,43 @@ def update_pick_notes(pick_id, league_id):
     return jsonify({"draft_pick_id": pick_id, "notes": notes})
 
 
+@draft_picks_bp.put("/<int:pick_id>/outcome")
+def update_pick_outcome(pick_id, league_id):
+    """Keith's boom/bust mark on a pick (Draft vs. Finish tab); null clears it."""
+    db = get_db()
+    body = request.get_json(force=True)
+    outcome = body.get("outcome") or None
+    if outcome not in (None, "boom", "bust"):
+        abort(400, description="outcome must be 'boom', 'bust' or null")
+
+    result = db.execute(
+        "UPDATE draft_picks SET outcome = ? WHERE draft_pick_id = ? AND league_id = ?",
+        (outcome, pick_id, league_id),
+    )
+    if result.rowcount == 0:
+        abort(404, description="Pick not found")
+    db.commit()
+    return jsonify({"draft_pick_id": pick_id, "outcome": outcome})
+
+
+@draft_picks_bp.put("/<int:pick_id>/finish_notes")
+def update_pick_finish_notes(pick_id, league_id):
+    """Keith's end-of-season note on a pick (Draft vs. Finish tab), separate
+    from the draft-day note on the Post-Draft tab. Empty clears it."""
+    db = get_db()
+    body = request.get_json(force=True)
+    finish_notes = body.get("finish_notes") or None
+
+    result = db.execute(
+        "UPDATE draft_picks SET finish_notes = ? WHERE draft_pick_id = ? AND league_id = ?",
+        (finish_notes, pick_id, league_id),
+    )
+    if result.rowcount == 0:
+        abort(404, description="Pick not found")
+    db.commit()
+    return jsonify({"draft_pick_id": pick_id, "finish_notes": finish_notes})
+
+
 @draft_picks_bp.delete("")
 def clear_picks(league_id):
     """Wipes every pick for this league/season — a mock-draft reset, not an undo.

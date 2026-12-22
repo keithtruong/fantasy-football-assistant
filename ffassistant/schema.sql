@@ -459,10 +459,37 @@ CREATE TABLE IF NOT EXISTS draft_picks (
     -- Keith's own freeform note on this pick, for post-draft review (e.g. "hurt
     -- shoulder in camp, monitor"). Never touched by any sync.
     notes           TEXT,
+    -- Keith's own end-of-season verdict on this pick, set by hand on the
+    -- Draft vs. Finish tab. Never touched by any sync.
+    outcome         TEXT CHECK (outcome IS NULL OR outcome IN ('boom', 'bust')),
+    -- Keith's own end-of-season note on this pick (Draft vs. Finish tab),
+    -- kept apart from the draft-day `notes` above. Never touched by any sync.
+    finish_notes    TEXT,
     UNIQUE (league_id, season, pick_number)
 );
 
 CREATE INDEX IF NOT EXISTS idx_draft_picks_league_season ON draft_picks (league_id, season);
+
+-- Each player's season fantasy points (weeks 1-17) in one league's own
+-- scoring, read from that league's platform — the "actual finish" side of
+-- the Draft vs. Finish tab. Covers a pool of the top players at each
+-- position, not just drafted ones, since a finish rank means "Nth among
+-- everyone at the position". player_id is nullable: a pool player whose
+-- platform name doesn't match a canonical player still counts toward
+-- everyone else's rank. games_played is nullable where the platform has no
+-- reliable count. Full-replace per (league_id, season) on each sync.
+CREATE TABLE IF NOT EXISTS league_season_points (
+    league_id       INTEGER NOT NULL REFERENCES leagues (league_id) ON DELETE CASCADE,
+    season          INTEGER NOT NULL,
+    platform_name   TEXT NOT NULL,
+    position        TEXT NOT NULL,
+    nfl_team        TEXT,
+    player_id       INTEGER REFERENCES players (player_id) ON DELETE SET NULL,
+    points          REAL NOT NULL,
+    games_played    INTEGER,
+    fetched_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (league_id, season, platform_name, position)
+);
 
 -- Marks a league/season's draft as "done" for post-draft analysis purposes,
 -- and records which scoring_format's rankings were frozen into

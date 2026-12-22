@@ -337,3 +337,92 @@ def get_live_matchup(
                 side["starters"] = _live_starters(league, side.pop("team_key"), week)
         return {"me": mine, "opponent": other}
     return None
+
+
+# Yahoo returns at most 25 players per players-collection request.
+_PAGE_SIZE = 25
+
+
+def _parse_player_points(raw: dict) -> list[dict]:
+    """[{player_key, full_name, position, nfl_team, points}] from a
+    league/{key}/players.../stats response. player_points is already scored
+    by the league's own rules, which is why these requests go through the
+    league path: yahoo_fantasy_api's own player_stats() uses the game-level
+    path, which returns raw stats only (confirmed 2026-12-22)."""
+    league_block = raw["fantasy_content"]["league"]
+    players = league_block[1].get("players") if len(league_block) > 1 else None
+    if not isinstance(players, dict):
+        return []  # Yahoo sends an empty list, not a dict, past the last page
+    parsed = []
+    for key, entry in players.items():
+        if key == "count":
+            continue
+        parts = entry["player"]
+        info = _merge_yahoo_items(parts[0])
+        rest = _merge_yahoo_items(parts[1:])
+        position = info.get("display_position")
+        total = rest.get("player_points", {}).get("total")
+        parsed.append(
+            {
+                "player_key": info["player_key"],
+                "full_name": info["name"]["full"],
+                "position": "DST" if position == "DEF" else position,
+                "nfl_team": info.get("editorial_team_abbr"),
+                "points": float(total) if total is not None else 0.0,
+            }
+        )
+    return parsed
+
+
+def get_season_points(
+    league_id: str,
+    pool_sizes: dict[str, int],
+    subtract_weeks: list[int] = (),
+    oauth_path=YAHOO_OAUTH_PATH,
+) -> list[dict]:
+    """Season fantasy points in this league's own scoring for the top players
+    at each position: [{full_name, position, nfl_team, points, games_played}],
+    `pool_sizes` being {position: how many}.
+
+    The pool is Yahoo's own list sorted by season points, so it is everyone at
+    the position, rostered or not. Yahoo only offers a whole-season total, so
+    weeks past the range being counted (week 18, once it's played) are
+    fetched one week at a time and subtracted via `subtract_weeks`. Yahoo has
+    no games-played stat for NFL players, so games_played is None here.
+    """
+    league = _connect(league_id, oauth_path)
+    pool = []
+    for position, size in pool_sizes.items():
+        yahoo_position = "DEF" if position == "DST" else position
+        for start in range(0, size, _PAGE_SIZE):
+            count = min(_PAGE_SIZE, size - start)
+            raw = league.yhandler.get(
+                f"league/{league_id}/players;position={yahoo_position};sort=PTS;sort_type=season;"
+                f"start={start};count={count}/stats;type=season"
+            )
+            page = _parse_player_points(raw)
+            # Tagged with the position he was listed under, not his display
+            # position, which can be multi-position ("WR,TE").
+            pool.extend({**p, "position": position} for p in page)
+            if len(page) < count:
+                break
+
+    keys = list(dict.fromkeys(p["player_key"] for p in pool))
+    excess: dict[str, float] = {}
+    for week in subtract_weeks:
+        for start in range(0, len(keys), _PAGE_SIZE):
+            batch = ",".join(keys[start : start + _PAGE_SIZE])
+            raw = league.yhandler.get(f"league/{league_id}/players;player_keys={batch}/stats;type=week;week={week}")
+            for p in _parse_player_points(raw):
+                excess[p["player_key"]] = excess.get(p["player_key"], 0.0) + p["points"]
+
+    return [
+        {
+            "full_name": p["full_name"],
+            "position": p["position"],
+            "nfl_team": p["nfl_team"],
+            "points": round(p["points"] - excess.get(p["player_key"], 0.0), 2),
+            "games_played": None,
+        }
+        for p in pool
+    ]

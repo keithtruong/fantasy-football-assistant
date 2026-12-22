@@ -33,11 +33,14 @@ def match_player(
     source: str,
     raw_name: str,
     position: Optional[str] = None,
+    queue_unresolved: bool = True,
 ) -> Optional[int]:
     """Resolve a raw name from `source` to a canonical player_id, or None if unresolved.
 
     On failure, records the name in `unresolved_aliases` for manual review
-    rather than silently dropping it.
+    rather than silently dropping it — unless `queue_unresolved` is False, for
+    bulk lookups (e.g. a season-points pool of hundreds of players nobody
+    rosters) where an unmatched name doesn't need a human to look at it.
     """
     # 1. Exact match against a previously-resolved alias for this source
     #    (this is also where manual overrides land once recorded).
@@ -77,6 +80,8 @@ def match_player(
         return candidates[0]["player_id"]
 
     # Unresolved (no match, or an ambiguous multi-match) — queue for manual review.
+    if not queue_unresolved:
+        return None
     conn.execute(
         "INSERT OR IGNORE INTO unresolved_aliases (source, raw_name, position_hint) VALUES (?, ?, ?)",
         (source, raw_name, position),

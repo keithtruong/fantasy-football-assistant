@@ -602,6 +602,51 @@ td.post-draft-cell-reach { border-left: 3px solid var(--tough-ink); }
   border-color: var(--accent);
 }
 
+/* ---- Draft vs. Finish tab (reuses the Post-Draft board above) ---- */
+
+/* Same 280px columns as Post-Draft (inherited), so the notes box is readable. */
+.finish-notes { margin-top: 4px; }
+
+.finish-notes-status {
+  font-size: 11px;
+  color: var(--tough-ink);
+}
+
+.finish-notes-status:empty { display: none; }
+
+.finish-line .post-draft-cell-pick { font-variant-numeric: tabular-nums; }
+
+.finish-delta { font-variant-numeric: tabular-nums; }
+
+/* Keith's own boom/bust mark colors the whole cell's background; the player
+   text keeps its normal color so it never reads as a position color. The
+   checked box and its word carry the meaning too, not color alone. */
+td.finish-cell-boom { background: var(--filled); }
+td.finish-cell-bust { background: var(--tough); }
+
+.finish-outcome {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.finish-outcome-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  min-height: 24px;
+}
+
+.finish-outcome-option input { margin: 0; cursor: pointer; }
+
+.finish-outcome-option input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* ---- Grid tab ---- */
 
 .grid-toolbar {
