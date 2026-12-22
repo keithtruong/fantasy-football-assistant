@@ -508,97 +508,26 @@ def _render_standings_table(data: dict) -> str:
     if not standings:
         return '<p class="section-note">No standings synced for this league yet.</p>'
 
-    # Once the brackets are set, ESPN's playoff_pct is just 100 or 0 for
-    # everyone, so the column names each team's bracket instead.
-    brackets = (data.get("next_week") or {}).get("brackets")
-    last_heading = "Bracket" if brackets else "Playoff %"
-
-    def last_cell(t: dict) -> str:
-        if brackets:
-            return "🏆 Playoffs" if t["rank"] <= 6 else "🚽 Sacko"
-        return f"{t['playoff_pct']:.0f}%" if t.get("playoff_pct") is not None else "—"
-
     rows = "".join(
         f"""<tr>
           <td class="rank-col">{t['rank']}</td>
           <td>{_team_display(t['team_name'], t.get('team_real_name'))}</td>
           <td class="num-col">{_esc(_fmt_record(t))}</td>
           <td class="num-col">{_fmt(t['points_for']) if t.get('points_for') is not None else '—'}</td>
-          <td class="num-col">{last_cell(t)}</td>
+          <td class="num-col">{f"{t['playoff_pct']:.0f}%" if t.get('playoff_pct') is not None else '—'}</td>
         </tr>"""
         for t in standings
     )
     return f"""
     <table class="recap-table">
-      <thead><tr><th></th><th>Team</th><th class="num-col">Record</th><th class="num-col">PF</th><th class="num-col">{last_heading}</th></tr></thead>
+      <thead><tr><th></th><th>Team</th><th class="num-col">Record</th><th class="num-col">PF</th><th class="num-col">Playoff %</th></tr></thead>
       <tbody>{rows}</tbody>
     </table>
     """
 
 
-def _next_week_side(side: dict) -> str:
-    proj = f" · proj. {_fmt(side['projected_score'])}" if side.get("projected_score") is not None else ""
-    record = f" ({_esc(_fmt_record(side))})" if side.get("wins") is not None else ""
-    rank = f"#{side['rank']} " if side.get("rank") is not None else ""
-    team = _team_display(side.get("team_name", "Unknown"), side.get("team_real_name"))
-    return f"{rank}<strong>{team}</strong>{record}{proj}"
-
-
-def _next_week_card(m: dict, skip_tags: tuple[str, ...] = ()) -> str:
-    badges = "".join(
-        f'<span class="nw-tag">{NEXT_WEEK_TAG_LABELS[tag]}</span>'
-        for tag in NEXT_WEEK_TAG_ORDER
-        if tag in m["tags"] and tag not in skip_tags
-    )
-    badges_block = f'<div class="nw-tags">{badges}</div>' if badges else ""
-    return f"""<div class="nw-card">
-              <div class="nw-matchup">{_next_week_side(m["team_a"])} <span class="nw-vs">vs</span> {_next_week_side(m["team_b"])}</div>
-              {badges_block}
-            </div>"""
-
-
-# Title and one-line stakes per ffassistant.recap.postseason_pairings section.
-BRACKET_SECTION_COPY = {
-    "playoff_round_1": ("🏆 Playoff Bracket: Round 1", "Win and advance. Lose and the title is off the table."),
-    "sacko_round_1": ("🚽 Sacko Bracket: Round 1", "Lose and advance. Win and you escape the sacko."),
-    "playoff_semis": ("🏆 Playoff Semifinals", "Winners play for the title."),
-    "sacko_round_2": ("🚽 Sacko Bracket: Round 2", "Losers advance to the Sacko Bowl."),
-    "seventh_place": ("7th Place Game", "Both teams already escaped the sacko."),
-    "championship": ("🏆 Championship", "Winner takes the title."),
-    "third_place": ("🥉 3rd Place Game", "One more win to finish on the podium."),
-    "sacko_bowl": ("🚽 Sacko Bowl", "Loser is the sacko."),
-    "ninth_place": ("9th Place Game", "Both teams already escaped the sacko."),
-}
-
-
-def _render_brackets(sections: list[dict]) -> str:
-    """Postseason weeks: the playoff and sacko games and byes, in place of
-    the flat matchup list. The standings-based tags are dropped here because
-    the brackets already decide every pairing."""
-    blocks = []
-    for s in sections:
-        title, note = BRACKET_SECTION_COPY[s["key"]]
-        games = "".join(
-            _next_week_card(m, skip_tags=("top_seed_clash", "standings_battle", "playoff_bubble")) for m in s["matchups"]
-        )
-        byes = "".join(
-            f"""<div class="nw-card nw-bye">
-              <div class="nw-matchup">{_next_week_side(t)} <span class="nw-tag">💤 First-round bye</span></div>
-            </div>"""
-            for t in s["byes"]
-        )
-        blocks.append(
-            f"""<h3 class="side-subhead nw-bracket-title">{title}</h3>
-            <p class="section-note nw-bracket-note">{note}</p>
-            <div class="nw-grid">{games}{byes}</div>"""
-        )
-    return "".join(blocks)
-
-
 def _render_next_week_matchups(data: dict) -> str:
     next_week = data.get("next_week") or {}
-    if next_week.get("brackets"):
-        return _render_brackets(next_week["brackets"])
     matchups = next_week.get("matchups") or []
     if not matchups:
         return (
@@ -606,7 +535,28 @@ def _render_next_week_matchups(data: dict) -> str:
             "once they are, this is where the matchups worth watching show up.</p>"
         )
 
-    cards = [_next_week_card(m) for m in matchups]
+    cards = []
+    for m in matchups:
+        a, b = m["team_a"], m["team_b"]
+        badges = "".join(
+            f'<span class="nw-tag">{NEXT_WEEK_TAG_LABELS[tag]}</span>' for tag in NEXT_WEEK_TAG_ORDER if tag in m["tags"]
+        )
+        badges_block = f'<div class="nw-tags">{badges}</div>' if badges else ""
+
+        def side_line(side: dict) -> str:
+            proj = f" · proj. {_fmt(side['projected_score'])}" if side.get("projected_score") is not None else ""
+            record = f" ({_esc(_fmt_record(side))})" if side.get("wins") is not None else ""
+            rank = f"#{side['rank']} " if side.get("rank") is not None else ""
+            team = _team_display(side.get("team_name", "Unknown"), side.get("team_real_name"))
+            return f"{rank}<strong>{team}</strong>{record}{proj}"
+
+        cards.append(
+            f"""<div class="nw-card">
+              <div class="nw-matchup">{side_line(a)} <span class="nw-vs">vs</span> {side_line(b)}</div>
+              {badges_block}
+            </div>"""
+        )
+
     return f'<div class="nw-grid">{"".join(cards)}</div>'
 
 
@@ -615,17 +565,10 @@ def _render_next_week_preview(data: dict) -> str:
     week_num = next_week.get("week")
     heading = f"🔮 Week {week_num} Preview" if week_num is not None else "🔮 Next Week Preview"
 
-    note = (
-        "The regular season is over. Final standings first, then who plays for the title and who plays to avoid the sacko."
-        if next_week.get("brackets")
-        else "Updated standings, then next week's matchups worth circling — close in the standings, "
-        "playoff stakes on the line, or a projected shootout."
-    )
-
     return f"""
     <section class="recap-section">
       <h2>{_esc(heading)}</h2>
-      <p class="section-note">{note}</p>
+      <p class="section-note">Updated standings, then next week's matchups worth circling — close in the standings, playoff stakes on the line, or a projected shootout.</p>
       {_render_standings_table(data)}
       {_render_next_week_matchups(data)}
     </section>
@@ -789,9 +732,6 @@ ul.waiver-list li {{ margin-bottom: 10px; }}
 .nw-grid {{ display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }}
 .nw-card {{ background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; }}
 .nw-matchup {{ font-size: 14px; }}
-.nw-bye {{ border-style: dashed; }}
-h3.nw-bracket-title {{ margin: 24px 0 10px; }}
-.nw-bracket-note {{ margin-bottom: 0; }}
 .nw-vs {{ color: var(--ink-muted); font-size: 12px; margin: 0 6px; }}
 .nw-tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }}
 .nw-tag {{
