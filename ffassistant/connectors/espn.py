@@ -134,8 +134,8 @@ def get_matchups(
 
     pairs = []
     for matchup in matchups:
-        home = getattr(matchup, "home_team", None)
-        away = getattr(matchup, "away_team", None)
+        home = _real_team(getattr(matchup, "home_team", None))
+        away = _real_team(getattr(matchup, "away_team", None))
         if home is None or away is None:
             continue  # bye week — one side has no team to pair with
         home_score = getattr(matchup, "home_score", None)
@@ -153,6 +153,16 @@ def get_matchups(
             "points_against": home_score,
         })
     return pairs
+
+
+def _real_team(team):
+    """The team object, or None for the empty side of a bye pairing.
+
+    espn_api marks a missing opponent with the int 0 rather than None (seen in
+    the 2026 playoffs, when a top seed had a bye), so a plain `is None` check
+    lets it through and `.team_id` then fails on an int.
+    """
+    return team if hasattr(team, "team_id") else None
 
 
 def _iso_game_date(player) -> str | None:
@@ -194,7 +204,7 @@ def get_box_scores(
             (getattr(box_score, "home_team", None), getattr(box_score, "home_lineup", None)),
             (getattr(box_score, "away_team", None), getattr(box_score, "away_lineup", None)),
         ):
-            if team is None or lineup is None:
+            if _real_team(team) is None or lineup is None:
                 continue  # bye week — the empty side of the pairing
             entries.append(
                 {

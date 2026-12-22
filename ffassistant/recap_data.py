@@ -14,12 +14,14 @@ GroupMe post) driven by a script/schedule rather than a UI tab.
 import sqlite3
 
 from ffassistant.recap import (
+    REGULAR_SEASON_END_WEEK,
     best_team_by_slot,
     biggest_win_and_closest_matchup,
     high_low_scores,
     matchup_details,
     matchup_results,
     next_week_preview,
+    postseason_pairings,
     optimal_lineup_pct,
     start_sit_gaffes,
     team_projected_score,
@@ -29,6 +31,41 @@ from ffassistant.recap import (
     upcoming_matchup_pairs,
     waiver_wire_difference_makers,
 )
+
+
+# The playoff/sacko format in postseason_pairings is specific to this league.
+TAMS_LEAGUE_ID = 3
+
+
+def _postseason_brackets(conn, league_id, season, week, standings, projected_scores, owner_meta) -> list[dict] | None:
+    """Next week's postseason sections, ready to render: {'key', 'matchups',
+    'byes'}. None outside the TAMS postseason. `standing` is ESPN's playoff
+    seed, so each team's rank here is its bracket seed."""
+    if league_id != TAMS_LEAGUE_ID:
+        return None
+    rows_by_week: dict[int, list[dict]] = {}
+    for r in conn.execute(
+        "SELECT week, team_id, slot_name, points FROM weekly_box_scores "
+        "WHERE league_id = ? AND season = ? AND week > ? AND week <= ?",
+        (league_id, season, REGULAR_SEASON_END_WEEK, week),
+    ):
+        rows_by_week.setdefault(r["week"], []).append(dict(r))
+    scores_by_week = {w: team_weekly_scores(rows) for w, rows in rows_by_week.items()}
+
+    by_team = {t["team_id"]: t for t in standings}
+    sections = postseason_pairings({t["rank"]: t["team_id"] for t in standings}, scores_by_week, week + 1)
+    if not sections:
+        return None
+    return [
+        {
+            "key": s["key"],
+            "matchups": [
+                next_week_preview(standings, [pair], projected_scores, owner_meta, week=week + 1)[0] for pair in s["pairs"]
+            ],
+            "byes": [by_team[team_id] for team_id in s["byes"]],
+        }
+        for s in sections
+    ]
 
 
 def gather_recap_data(conn: sqlite3.Connection, league_id: int, season: int, week: int) -> dict:
@@ -188,6 +225,14 @@ def gather_recap_data(conn: sqlite3.Connection, league_id: int, season: int, wee
         team_id: team_projected_score(rows) for team_id, rows in next_week_box_by_team.items()
     }
 
+    next_week_matchups = next_week_preview(
+        standings, upcoming_matchup_pairs(next_week_pairs_raw), projected_scores, owner_meta, week=next_week
+    )
+    next_week_data = {"week": next_week, "matchups": next_week_matchups}
+    brackets = _postseason_brackets(conn, league_id, season, week, standings, projected_scores, owner_meta)
+    if brackets:
+        next_week_data["brackets"] = brackets
+
     return {
         "league_id": league_id,
         "season": season,
@@ -214,10 +259,5 @@ def gather_recap_data(conn: sqlite3.Connection, league_id: int, season: int, wee
         "waiver_wire_synced": bool(free_agent_scores),
         "owner_meta": owner_meta,
         "standings": standings,
-        "next_week": {
-            "week": next_week,
-            "matchups": next_week_preview(
-                standings, upcoming_matchup_pairs(next_week_pairs_raw), projected_scores, owner_meta, week=next_week
-            ),
-        },
+        "next_week": next_week_data,
     }

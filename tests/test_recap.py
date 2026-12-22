@@ -10,6 +10,7 @@ from ffassistant.recap import (
     narrative_brief,
     narrative_key,
     next_week_preview,
+    postseason_pairings,
     optimal_lineup_pct,
     performance_vs_projection,
     score_by_checkpoint,
@@ -651,6 +652,57 @@ class TestTeamProjectedScore(unittest.TestCase):
             row(1, 2, "RB", "RB", 0.0, projected_points=None),
         ]
         self.assertEqual(team_projected_score(rows), 20.0)
+
+
+class TestPostseasonPairings(unittest.TestCase):
+    """Team ids are seed * 10 so a seed can't be mistaken for an id."""
+
+    SEEDS = {s: s * 10 for s in range(1, 13)}
+    # Winners: 6 over 3, 4 over 5, 10 over 7, 8 over 9
+    WEEK_15 = {30: 90, 60: 100, 40: 110, 50: 80, 70: 70, 100: 95, 80: 88, 90: 60}
+    # Winners: 4 over 1, 2 over 6, 12 over 7, 9 over 11
+    WEEK_16 = {10: 90, 40: 99, 20: 120, 60: 100, 120: 85, 70: 80, 110: 50, 90: 75}
+
+    def _games(self, week, scores=None, seeds=None):
+        result = postseason_pairings(seeds or self.SEEDS, scores or {}, week)
+        return result and {s["key"]: (s["pairs"], s["byes"]) for s in result}
+
+    def test_round_1_follows_seeds(self):
+        self.assertEqual(
+            self._games(15),
+            {
+                "playoff_round_1": ([(30, 60), (40, 50)], [10, 20]),
+                "sacko_round_1": ([(70, 100), (80, 90)], [110, 120]),
+            },
+        )
+
+    def test_round_2_advances_playoff_winners_and_sacko_losers(self):
+        self.assertEqual(
+            self._games(16, {15: self.WEEK_15}),
+            {
+                "playoff_semis": ([(10, 40), (20, 60)], []),
+                "sacko_round_2": ([(120, 70), (110, 90)], []),
+                "seventh_place": ([(100, 80)], []),
+            },
+        )
+
+    def test_final_week(self):
+        self.assertEqual(
+            self._games(17, {15: self.WEEK_15, 16: self.WEEK_16}),
+            {
+                "championship": ([(40, 20)], []),
+                "third_place": ([(10, 60)], []),
+                "sacko_bowl": ([(70, 110)], []),
+                "ninth_place": ([(120, 90)], []),
+            },
+        )
+
+    def test_none_when_brackets_cannot_be_determined(self):
+        self.assertIsNone(self._games(14))
+        self.assertIsNone(self._games(18))
+        self.assertIsNone(self._games(16))  # round 1 not scored
+        self.assertIsNone(self._games(16, {15: {**self.WEEK_15, 30: 100}}))  # tied
+        self.assertIsNone(self._games(15, seeds={1: 10, 2: 20}))
 
 
 class TestNextWeekPreview(unittest.TestCase):

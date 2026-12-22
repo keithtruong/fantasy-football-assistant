@@ -191,6 +191,19 @@ class TestGetMatchups(unittest.TestCase):
 
         self.assertEqual(pairs, [])
 
+    @patch("ffassistant.connectors.espn._connect")
+    def test_bye_week_with_int_zero_opponent_is_omitted(self, mock_connect):
+        # espn_api uses the int 0, not None, for a missing playoff opponent.
+        matchup = fake_matchup(1, 104.38)
+        matchup.away_team = 0
+        league = MagicMock()
+        league.scoreboard.return_value = [matchup]
+        mock_connect.return_value = league
+
+        pairs = espn.get_matchups(123, 2026, 15)
+
+        self.assertEqual(pairs, [])
+
 
 class TestRosterStatus(unittest.TestCase):
     def test_be_is_bench(self):
@@ -253,6 +266,24 @@ class TestGetBoxScores(unittest.TestCase):
         mock_connect.return_value = league
 
         entries = espn.get_box_scores(123, 2026, 1)
+
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["platform_team_id"], "1")
+
+    @patch("ffassistant.connectors.espn._connect")
+    def test_bye_week_with_int_zero_opponent_is_skipped(self, mock_connect):
+        # espn_api uses the int 0, not None, for a missing playoff opponent.
+        box = fake_box_score(
+            home_team_id=1,
+            home_lineup=[fake_box_player(101, "Justin Jefferson", "WR", "MIN", "WR", 18.4)],
+        )
+        box.away_team = 0
+        box.away_lineup = []
+        league = MagicMock()
+        league.box_scores.return_value = [box]
+        mock_connect.return_value = league
+
+        entries = espn.get_box_scores(123, 2026, 15)
 
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["platform_team_id"], "1")
